@@ -80,7 +80,7 @@ predicate dyn_array(self: Ref) {
     acc(self.length) // Permission to acces and modyfy the length.
     && acc(self.capacity) // Permission to acces and modyfy the capacity.
     && acc(self.array) // Permission to access and modify the underlying static array field.
-    && self.capacity > 0 // Ensures a valid posetiv capacity.
+    && self.capacity > 0 // Ensures a valid positive capacity.
     && self.length >= 0 //  Prevents negative lengths.
     && self.length < self.capacity // Ensures there is always 1 available slot. 
     && len(self.array) == self.capacity // Ensurs the allocated array matches the specified capacity. 
@@ -132,7 +132,24 @@ method cons(_capacity: Int) returns (arr: Ref)
 // TASK 3.3: Define an abstraction function that maps a dynamic array to the 
 //         mathematical sequence of values stored in its elements.
 // For other tasks, you might have to prove additional properties about the abstraction.
+function contents_helper(a: StaticArray, n: Int): Seq[Int]
+    requires 0 <= n && n <= len(a) //requires that n is within the bounds of the array
+    requires forall i: Int :: {loc(a, i)} 0 <= i && i < n ==> acc(loc(a, i).entry) //needs permission for all elements we lookup
+    decreases n
+    ensures |result| == n
+{
+    n == 0 ? Seq[Int]() : contents_helper(a, n - 1) ++ Seq(lookup(a, n - 1)) //recursivly add the last element
+}
+
+
 function arr_contents(base: Ref): Seq[Int]
+    requires dyn_array(base)
+    ensures |result| == arr_length(base)
+{
+    unfolding dyn_array(base) in contents_helper(base.array, base.length)
+}
+
+
 // -----------------------------------------
 
 
