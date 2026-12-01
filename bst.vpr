@@ -67,7 +67,7 @@ predicate bst_node(self: Ref) {
 
 // Returns the smallest element of the subtree
 function bst_min(self: Ref): Int
-    requires bst_node(self)
+    requires bst_node(self) // Requires predicate
     ensures result <= (unfolding bst_node(self) in self.elem) // Ensures that the minimum is smaller or eaqul to the the current element.
 {
     unfolding bst_node(self) in
@@ -80,7 +80,7 @@ function bst_min(self: Ref): Int
 
 // Returns the largest element of the subtree 
 function bst_max(self: Ref): Int
-    requires bst_node(self)
+    requires bst_node(self) // Requires predicate
     ensures result >= (unfolding bst_node(self) in self.elem) // Ensures that the maximum is greater or eaqul to the the current element.
 {
     unfolding bst_node(self) in
@@ -95,8 +95,78 @@ function bst_max(self: Ref): Int
 // -----------------------------------------
 // TASK 4.2 - 4.4: implement and verify this method
 method bst_insert(tree: Ref, val: Int)
-    requires bst(tree)
-    // TODO
+    requires bst(tree) // Requires predicate
+{
+    unfold bst(tree) // Unfolds the predicate so we can write
+
+     if (tree.root == null) {
+        // If the tree is empty, create a new root node.
+        var new_node: Ref
+        new_node := new(elem, left, right)
+
+        new_node.elem := val
+        new_node.left := null
+        new_node.right := null
+
+        fold bst_node(new_node)
+
+        tree.root := new_node
+    } else {
+        // Otherwise, recursively insert into the tree.
+        bst_insert_helper(tree.root, val)
+    }
+
+    fold bst(tree)
+}
+
+
+method bst_insert_helper(node: Ref, val: Int)
+    requires bst_node(node) // Requires predicate
+
+    ensures bst_node(node) // Ensures predicate holds after
+    ensures bst_min(node) == min(old(bst_min(node)), val) // Ensures that the new minimum value of the tree is either the new val or the original min value
+    ensures bst_max(node) == max(old(bst_max(node)), val) // Ensures that the new maximum value of the tree is either the new val or the original max value
+{
+    unfold bst_node(node) // Unfolds the predicate so we can write
+
+    if (val < node.elem) { // If the value is greater than the current element
+        if (node.left == null){
+            // Creates new ndoe object
+            var new_node: Ref
+            new_node := new(elem, left, right)
+            // Assign value to the object
+            new_node.elem := val
+            new_node.left := null
+            new_node.right := null
+
+            fold bst_node(new_node) // Folds the predicate and gives up access
+
+            node.left := new_node // Assign the the new node as the left child
+        } else {
+            bst_insert_helper(node.left, val) // If there exist a left child we run bst_insert_helper recursivly through the subtree
+        }
+    } else { // The value are not less than the current element
+        if (val > node.elem) {
+            if (node.right == null){
+                // Creates new ndoe object
+                var new_node: Ref
+                new_node := new(elem, left, right)
+                // Assign value to the object
+                new_node.elem := val
+                new_node.left := null
+                new_node.right := null
+
+                fold bst_node(new_node) // Folds the predicate and gives up access
+
+                node.right := new_node // Assign the the new node as the right child
+            } else {
+                bst_insert_helper(node.right, val) // If there exist a right child we run bst_insert_helper recursivly through the subtree
+            }
+        }
+    }
+    // If the value are equal to the current element, we do nothing
+    fold bst_node(node) // Folds the predicate and gives up access
+}
 // -----------------------------------------
 
 
