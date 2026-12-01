@@ -76,6 +76,7 @@ define alloc(a, l) {
 //         of dynamic arrays. You may also store other (ghost) information
 //         such as time credits needed for amortized analysis.
 //         Feel free to add acessor functions to simplify fold-unfold reasoning.
+
 predicate dyn_array(self: Ref) {
     acc(self.length) // Permission to acces and modyfy the length.
     && acc(self.capacity) // Permission to acces and modyfy the capacity.
@@ -85,6 +86,8 @@ predicate dyn_array(self: Ref) {
     && self.length < self.capacity // Ensures there is always 1 available slot. 
     && len(self.array) == self.capacity // Ensurs the allocated array matches the specified capacity. 
     && staticArray(self.array) // Provide permission to all ellements in the underlying array.
+    && acc(time_credit(), (2 * self.length - self.capacity + 1 > 0 
+        ? (2 * self.length - self.capacity + 1) : 0)/1) //saved credits
 }
 
 
@@ -175,15 +178,13 @@ function arr_capacity(base: Ref): Int //accessor for the capacity like we alread
 method append_nogrow(arr: Ref, val: Int)
     requires dyn_array(arr)
     requires arr_length(arr) + 1 < arr_capacity(arr) // room for the new element and ensure that self.length < self.capacity is still true
-    requires acc(time_credit(), 2/1) // 2 time tokens so we can grow array later
+    requires acc(time_credit(), 3/1) // 3 time tokens so we can grow array later 1 spent 2 saved in the predicate
     ensures  dyn_array(arr)
     ensures  arr_length(arr) == old(arr_length(arr)) + 1 //new length is 1 higher
     ensures  arr_capacity(arr) == old(arr_capacity(arr)) //capacity is unchanged 
     ensures  arr_contents(arr) == old(arr_contents(arr)) ++ Seq(val) //new array includes the new value plus the old ones
-    ensures  acc(time_credit(), 1/1) //ensure that we have only used 1 time credit 
 {
-    // ghost: remember the contents before modifying anything
-    var old_c: Seq[Int] := arr_contents(arr)
+    var old_c: Seq[Int] := arr_contents(arr) // remember the old content
     var n: Int := arr_length(arr)
 
     consume_time_credit()
@@ -214,28 +215,72 @@ method append_nogrow(arr: Ref, val: Int)
 //         on any variable.
 //         Hint: You may, of course, use additional time credits that have been stored
 //               in your dynamic array for later use.
+
+
 method grow(arr: Ref) returns (new_arr: Ref)
+    requires dyn_array(arr) //old array
+    requires arr_length(arr) + 1 == arr_capacity(arr) // only grow when full
+    requires acc(time_credit(), 1/1) //constant time
+    ensures  dyn_array(new_arr) //new array
+    ensures  arr_capacity(new_arr) == 2 * old(arr_capacity(arr)) //has twice the capacity
+    ensures  arr_length(new_arr) == old(arr_length(arr)) //has the same length
+    ensures  arr_contents(new_arr) == old(arr_contents(arr)) //has the same content 
 {
+    //snapshots of the old array
+    var old_l: Int := arr_length(arr)
+    var old_cap: Int := arr_capacity(arr)
+    var old_c: Seq[Int] := arr_contents(arr)
+
+    unfold dyn_array(arr) //need access to fields and time credits 
+
+    
+    assert |old_c| == old_l //make sure that content size matches length
+    assert forall i: Int :: {lookup(arr.array, i)} 0 <= i && i < old_l ==> lookup(arr.array, i) == old_c[i] //make sure that the content of the old array is consitent
+
     consume_time_credit() // we must spend a credit for the call
 
-    // create a new dynamic array with twice the capacity
-    new_arr := new(length, capacity, array)
-    new_arr.capacity := 2 * arr.capacity
-    new_arr.length := arr.length
-    alloc(new_arr.array, new_arr.capacity)
+    new_arr := new(length, capacity, array) //create new array
+    new_arr.capacity := 2 * arr.capacity //set capacity to be twiche the old ones
+    new_arr.length := arr.length //keep the length
+    alloc(new_arr.array, new_arr.capacity) //allocate the new array
 
-    // copy array elements iteratively; in each iteration, we use ghost credits to pay for the iteration
-    // since we modify both the new array and ghost fields of the old array, we need a lot of invariants
-    // to make sure all relevant properties are preserved
+    assert new_arr.array != arr.array //assert that they are not identical
+    fold dyn_array(new_arr) //fold access
+
     var pos: Int := 0
     while (pos < arr_length(new_arr))
+        // numeric facts: later conjuncts can rely on them
+        invariant 0 <= pos && pos <= old_l //make sure we stay within the array bounds
+        invariant old_l + 1 == old_cap //make sure that the capacity is full for the old array
+        invariant |old_c| == old_l //make sure the amount of values matches the length
+
+        // old array: permissions, then values, then the facts about old_c
+        invariant acc(arr.length) && acc(arr.capacity) && acc(arr.array) && staticArray(arr.array) //need accesses 
+        invariant arr.length == old_l && arr.capacity == old_cap && len(arr.array) == old_cap // length and capacity dont change the allocated array space matches the old_cap 
+        invariant forall i: Int :: {lookup(arr.array, i)} 0 <= i && i < old_l ==> lookup(arr.array, i) == old_c[i] //for each index the content matches
+
+        // new array: predicate first, then facts read through it
+        invariant dyn_array(new_arr) //predicate
+        invariant unfolding dyn_array(new_arr) in
+            new_arr.length == old_l && new_arr.capacity == 2 * old_cap && new_arr.array != arr.array &&
+            (forall i: Int :: {lookup(new_arr.array, i)}
+                0 <= i && i < pos ==> lookup(new_arr.array, i) == old_c[i]) //new array matches old array except with 2x capcity 
+
+        invariant acc(time_credit(), (old_l - pos)/1) //credits left for future iterations
     {
         consume_time_credit() // we must spend a credit for every iteration
 
-        // copy one element 
-        update(new_arr.array, pos, lookup(arr.array,pos))
+        unfold dyn_array(new_arr) // need to be able to write to the array
+        update(new_arr.array, pos, lookup(arr.array, pos))
         pos := pos + 1
+        fold dyn_array(new_arr) // close again
     }
+
+    assert arr_length(new_arr) == old_l //length is unchanged
+    assert arr_capacity(new_arr) == 2 * old_cap //has twice the capacity
+    assert |arr_contents(new_arr)| == old_l //the amount of content matches the old length
+    assert forall i: Int :: {arr_contents(new_arr)[i]} 0 <= i && i < old_l ==> arr_contents(new_arr)[i] == old_c[i] //each index value matches old content
+    assert arr_contents(new_arr) == old_c //new content matches the old content
 }
 // -----------------------------------------
 
