@@ -178,7 +178,7 @@ function arr_capacity(base: Ref): Int //accessor for the capacity like we alread
 method append_nogrow(arr: Ref, val: Int)
     requires dyn_array(arr)
     requires arr_length(arr) + 1 < arr_capacity(arr) // room for the new element and ensure that self.length < self.capacity is still true
-    requires acc(time_credit(), 3/1) // 3 time tokens so we can grow array later 1 spent 2 saved in the predicate
+    requires acc(time_credit(), 3/1) // 3 time credits so we can grow array later 1 spent 2 saved in the predicate
     ensures  dyn_array(arr)
     ensures  arr_length(arr) == old(arr_length(arr)) + 1 //new length is 1 higher
     ensures  arr_capacity(arr) == old(arr_capacity(arr)) //capacity is unchanged 
@@ -240,7 +240,7 @@ method grow(arr: Ref) returns (new_arr: Ref)
     consume_time_credit() // we must spend a credit for the call
 
     new_arr := new(length, capacity, array) //create new array
-    new_arr.capacity := 2 * arr.capacity //set capacity to be twiche the old ones
+    new_arr.capacity := 2 * arr.capacity //set capacity to be twice the old ones
     new_arr.length := arr.length //keep the length
     alloc(new_arr.array, new_arr.capacity) //allocate the new array
 
@@ -293,21 +293,56 @@ method grow(arr: Ref) returns (new_arr: Ref)
 //         *in the data structure* that you can use for growing the data structure.
 //         Furthermore, prove memory safety, perservation of data structure invariants
 //         and that the method returns an array that correctly appends the value val. 
+
+// The predicate stores 0 or 2*length - capacity + 1 credits, so every append
+// that does not grow deposits 2 credits. This is why append_nogrow requires 3
+// credits. 1 for itself and then 2 that it saves in the predicate.
+// This means that when the array is full, as in length = capcity - 1, we have
+// capacity - 1 credits. This pays for the grow loop and the grow call simply 
+// needs to pay for itself hence (requires acc(time_credit(), 1/1)).
+// The new array has length = capacity - 1 and capacity = 2*capacity, so it stores 0
+// credits. The element appended right after grow needs 1 credit but it can get this from
+// the credits allocated to append. Hence append needs at least 4 credits in every case.
+
 method append(arr: Ref, val: Int) returns (new_arr: Ref)
+    requires dyn_array(arr) //requires predicate
+    requires acc(time_credit(), 4/1) //1 for this method plus up to 3 for the branches
+    ensures  dyn_array(new_arr) //ensures predicate for new array
+    ensures  arr_length(new_arr) == old(arr_length(arr)) + 1 //length has increased by 1
+    ensures  arr_contents(new_arr) == old(arr_contents(arr)) ++ Seq(val) //old values are the same except with the new one added
 {
+    //snapshots of the old array
+    var old_l: Int := arr_length(arr)
+    var old_cap: Int := arr_capacity(arr)
+    var old_c: Seq[Int] := arr_contents(arr)
+
     consume_time_credit() // we must spend a time credit for the call
 
-    // do we have space left?
+    unfold dyn_array(arr) //unfold so we have access 
+
+    //check if we have space left if no:
     if (arr.length + 1 == arr.capacity) {
-        // no, we need to grow the array first
-        new_arr := grow(arr)
-        // append element
-        update(new_arr.array, new_arr.length, val)
-        new_arr.length := new_arr.length + 1
-    } else {
-        // yes, we can append without growing the array first
-        new_arr := arr
-        append_nogrow(new_arr, val)
-    }   
+        fold dyn_array(arr) //grow needs the predicate
+        new_arr := grow(arr) //we allocate a new fresh grown array
+
+        assert arr_length(new_arr) == old_l //length is the same
+        assert arr_capacity(new_arr) == 2 * old_cap //capacity is 2x
+        assert arr_contents(new_arr) == old_c //contents are the same
+
+        unfold dyn_array(new_arr) //open so we can write
+        update(new_arr.array, new_arr.length, val) //append the value
+        new_arr.length := new_arr.length + 1 //update the length
+        fold dyn_array(new_arr) //fold with the stored time credits
+
+        assert |arr_contents(new_arr)| == old_l + 1 //make sure the amount of content has increased by one
+        assert forall i: Int :: {arr_contents(new_arr)[i]}
+            0 <= i && i < old_l ==> arr_contents(new_arr)[i] == old_c[i] //make sure that each (excpect the last) array index matches the old value
+        assert arr_contents(new_arr)[old_l] == val //make sure the last array index matches the new value added
+    } else { //if we do have space left:
+        fold dyn_array(arr) //need the predicate for append_nogrow
+        assert arr_length(arr) + 1 < arr_capacity(arr) //make sure that the length does not excede our capacity
+        new_arr := arr //make a new alias of the array
+        append_nogrow(new_arr, val) //append the value with append_nogrow
+    }
 }
 // -----------------------------------------
