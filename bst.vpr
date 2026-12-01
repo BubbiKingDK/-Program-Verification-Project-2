@@ -68,26 +68,26 @@ predicate bst_node(self: Ref) {
 // Returns the smallest element of the subtree
 function bst_min(self: Ref): Int
     requires bst_node(self) // Requires predicate
-    ensures result <= (unfolding bst_node(self) in self.elem) // Ensures that the minimum is smaller or eaqul to the the current element.
+    ensures result <= (unfolding bst_node(self) in self.elem) // Ensures that the minimum is smaller or equal to the the current element.
 {
     unfolding bst_node(self) in
         self.left == null
             ? self.elem
-            : min(self.elem, bst_min(self.left)) // Temporarily unfolds the predicate, and returns the current element if self.left != null,
-                                                 // or the minimum value between the current value and min of the left subtree if not.
+            : min(self.elem, bst_min(self.left)) // Returns the current element if there is no left child,
+            // otherwise returns the minimum of the current element and the minimum of the left subtree.
 }
 
 
 // Returns the largest element of the subtree 
 function bst_max(self: Ref): Int
     requires bst_node(self) // Requires predicate
-    ensures result >= (unfolding bst_node(self) in self.elem) // Ensures that the maximum is greater or eaqul to the the current element.
+    ensures result >= (unfolding bst_node(self) in self.elem) // Ensures that the maximum is greater or equal to the the current element.
 {
     unfolding bst_node(self) in
         self.right == null
             ? self.elem
-            : max(self.elem, bst_max(self.right)) // Temporarily unfolds the predicate, and returns the current element if self.righ != null,
-                                                 // or the maximum value between the current value and max of the right subtree if not.
+            : max(self.elem, bst_max(self.right)) // Returns the current element if there is no right child,
+            // otherwise returns the maximum of the current element and the maximum of the right subtree.
 }
 // -----------------------------------------
 
@@ -96,7 +96,9 @@ function bst_max(self: Ref): Int
 // TASK 4.2 - 4.4: implement and verify this method
 method bst_insert(tree: Ref, val: Int)
     requires bst(tree) // Requires predicate
-    requires acc(time_credit(), (height(tree) + 1) / 1) // Requires one credit equal to the height of the tree plus one for it self
+    requires acc(time_credit(), (height(tree) + 1) / 1) // Requires h + 1 time credits, where h is the height of the tree.
+    ensures bst(tree) // Ensures that the tree remains a valid BST.
+    ensures to_set(tree) == old(to_set(tree)) union Set(val) // Ensures that the resulting tree contains all original elements together with the value
 {
     consume_time_credit()
     unfold bst(tree) // Unfolds the predicate so we can write
@@ -124,16 +126,17 @@ method bst_insert(tree: Ref, val: Int)
 
 method bst_insert_helper(node: Ref, val: Int)
     requires bst_node(node) // Requires predicate
-    requires acc(time_credit(), node_height(node) / 1) // Requires one credit equal to the height of the tree
-
+    requires acc(time_credit(), node_height(node) / 1) // Requires a number of time credits equal to the height of the subtree.
     ensures bst_node(node) // Ensures predicate holds after
     ensures bst_min(node) == min(old(bst_min(node)), val) // Ensures that the new minimum value of the tree is either the new val or the original min value
     ensures bst_max(node) == max(old(bst_max(node)), val) // Ensures that the new maximum value of the tree is either the new val or the original max value
+    ensures node_to_set(node) ==
+    old(node_to_set(node)) union Set(val) // Ensures that all original elements are preserved and that val is contained in the resulting subtree
 {
     consume_time_credit()
     unfold bst_node(node) // Unfolds the predicate so we can write
 
-    if (val < node.elem) { // If the value is greater than the current element
+    if (val < node.elem) { // If the value is smaller than the current element
         if (node.left == null){
             // Creates new node object
             var new_node: Ref
@@ -143,16 +146,16 @@ method bst_insert_helper(node: Ref, val: Int)
             new_node.left := null
             new_node.right := null
 
-            fold bst_node(new_node) // Folds the predicate and gives up access
+            fold bst_node(new_node) // Folds the field permissions into the BST node predicate.
 
-            node.left := new_node // Assign the the new node as the left child
+            node.left := new_node // Assign the new node as the left child
         } else {
-            bst_insert_helper(node.left, val) // If there exist a left child we run bst_insert_helper recursivly through the subtree
+            bst_insert_helper(node.left, val) // If there exists a left child we run bst_insert_helper recursively through the subtree
         }
-    } else { // The value are not less than the current element
+    } else { // The value is not smaller than the current element
         if (val > node.elem) {
             if (node.right == null){
-                // Creates new ndoe object
+                // Creates new node object
                 var new_node: Ref
                 new_node := new(elem, left, right)
                 // Assign value to the object
@@ -160,16 +163,16 @@ method bst_insert_helper(node: Ref, val: Int)
                 new_node.left := null
                 new_node.right := null
 
-                fold bst_node(new_node) // Folds the predicate and gives up access
+                fold bst_node(new_node) // Folds the field permissions into the BST node predicate.
 
                 node.right := new_node // Assign the the new node as the right child
             } else {
-                bst_insert_helper(node.right, val) // If there exist a right child we run bst_insert_helper recursivly through the subtree
+                bst_insert_helper(node.right, val) // If there exists a right child we run bst_insert_helper recursivly through the subtree
             }
         }
     }
-    // If the value are equal to the current element, we do nothing
-    fold bst_node(node) // Folds the predicate and gives up access
+    // If the value is equal to the current element, we do nothing
+    fold bst_node(node) // Folds the field permissions into the BST node predicate.
 }
 // -----------------------------------------
 
@@ -190,7 +193,7 @@ function height(tree: Ref) : Int
 
 function node_height(node: Ref) : Int
     requires bst_node(node) // Requires predicate
-    ensures result >= 1 // Height of the nodes will always be graeter or eaqual to 1, since we know that there exist a node here
+    ensures result >= 1 // Height of the nodes will always be greater or equal to 1, since we know that there exist a node here
 {
     unfolding bst_node(node) in
         1 + max(
@@ -209,6 +212,29 @@ function node_height(node: Ref) : Int
 // Auxiliary function mapping every BST
 // to the set of values it stores.
 function to_set(tree: Ref): Set[Int]
-    // TODO: define for TASK 4.4
+    requires bst(tree) // Requires predicate
+{
+    unfolding bst(tree) in
+        tree.root == null
+            ? Set[Int]()
+            : node_to_set(tree.root) // Temporarily unfolds the predicate, and return an empty set if the tree is empty, otherwise collects all elements recursively
+}
+
+function node_to_set(node: Ref): Set[Int]
+    requires bst_node(node) // Requires predicate
+{
+    unfolding bst_node(node) in
+        (node.left == null
+            ? Set[Int]()
+            : node_to_set(node.left)) // Temporarily unfolds the predicate, and return an empty set if the there is no left child, otherwise goes through it recursively
+
+        union Set(node.elem) // We union the sets with the current element
+
+        union
+
+        (node.right == null
+            ? Set[Int]()
+            : node_to_set(node.right)) // Temporarily unfolds the predicate, and return an empty set if the there is no right child, otherwise goes through it recursively
+}
 // -----------------------------------------
 
