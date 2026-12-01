@@ -136,7 +136,8 @@ function contents_helper(a: StaticArray, n: Int): Seq[Int]
     requires 0 <= n && n <= len(a) //requires that n is within the bounds of the array
     requires forall i: Int :: {loc(a, i)} 0 <= i && i < n ==> acc(loc(a, i).entry) //needs permission for all elements we lookup
     decreases n
-    ensures |result| == n
+    ensures |result| == n //ensure we keep the same length
+    ensures forall i: Int :: {result[i]} 0 <= i && i < n ==> result[i] == lookup(a, i) //ensures result matches array
 {
     n == 0 ? Seq[Int]() : contents_helper(a, n - 1) ++ Seq(lookup(a, n - 1)) //recursivly add the last element
 }
@@ -144,9 +145,11 @@ function contents_helper(a: StaticArray, n: Int): Seq[Int]
 
 function arr_contents(base: Ref): Seq[Int]
     requires dyn_array(base)
-    ensures |result| == arr_length(base)
+    ensures |result| == arr_length(base) //ensure we keep the same length
+    ensures unfolding dyn_array(base) in
+        forall i: Int :: {result[i]} 0 <= i && i < base.length ==> result[i] == lookup(base.array, i) //ensures result matches array
 {
-    unfolding dyn_array(base) in contents_helper(base.array, base.length)
+    unfolding dyn_array(base) in contents_helper(base.array, base.length) //unfolding since we need permission to use things in dyn_array
 }
 
 
@@ -162,12 +165,39 @@ function arr_contents(base: Ref): Seq[Int]
 //         For amortized analysis, we also want to save a time credit such that we can 
 //         grow the array later if necessary.
 //         You can add specifications and ghost code, but do not modify the production code
-method append_nogrow(arr: Ref, val: Int)
-{
-    consume_time_credit() 
 
-    update(arr.array, arr.length, val) // append value
-    arr.length := arr.length + 1 // we appended an element
+function arr_capacity(base: Ref): Int //accessor for the capacity like we already have for arr_length 
+    requires dyn_array(base)
+{
+    unfolding dyn_array(base) in base.capacity
+}
+
+method append_nogrow(arr: Ref, val: Int)
+    requires dyn_array(arr)
+    requires arr_length(arr) + 1 < arr_capacity(arr) // room for the new element and ensure that self.length < self.capacity is still true
+    requires acc(time_credit(), 2/1) // 2 time tokens so we can grow array later
+    ensures  dyn_array(arr)
+    ensures  arr_length(arr) == old(arr_length(arr)) + 1 //new length is 1 higher
+    ensures  arr_capacity(arr) == old(arr_capacity(arr)) //capacity is unchanged 
+    ensures  arr_contents(arr) == old(arr_contents(arr)) ++ Seq(val) //new array includes the new value plus the old ones
+    ensures  acc(time_credit(), 1/1) //ensure that we have only used 1 time credit 
+{
+    // ghost: remember the contents before modifying anything
+    var old_c: Seq[Int] := arr_contents(arr)
+    var n: Int := arr_length(arr)
+
+    consume_time_credit()
+
+    unfold dyn_array(arr) //gives access to dyn_array
+
+    update(arr.array, arr.length, val)          
+    arr.length := arr.length + 1               
+
+    fold dyn_array(arr) // re-establish the invariant
+
+    assert |arr_contents(arr)| == n + 1 //length has increased by 1
+    assert forall i: Int :: {arr_contents(arr)[i]} 0 <= i && i < n ==> arr_contents(arr)[i] == old_c[i] //all the old elements are the same
+    assert arr_contents(arr)[n] == val //we have added the new element to the end of the array
 }
 // -----------------------------------------
 
