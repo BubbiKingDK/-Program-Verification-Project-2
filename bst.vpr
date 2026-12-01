@@ -96,7 +96,9 @@ function bst_max(self: Ref): Int
 // TASK 4.2 - 4.4: implement and verify this method
 method bst_insert(tree: Ref, val: Int)
     requires bst(tree) // Requires predicate
+    requires acc(time_credit(), (height(tree) + 1) / 1) // Requires one credit equal to the height of the tree plus one for it self
 {
+    consume_time_credit()
     unfold bst(tree) // Unfolds the predicate so we can write
 
      if (tree.root == null) {
@@ -122,16 +124,18 @@ method bst_insert(tree: Ref, val: Int)
 
 method bst_insert_helper(node: Ref, val: Int)
     requires bst_node(node) // Requires predicate
+    requires acc(time_credit(), node_height(node) / 1) // Requires one credit equal to the height of the tree
 
     ensures bst_node(node) // Ensures predicate holds after
     ensures bst_min(node) == min(old(bst_min(node)), val) // Ensures that the new minimum value of the tree is either the new val or the original min value
     ensures bst_max(node) == max(old(bst_max(node)), val) // Ensures that the new maximum value of the tree is either the new val or the original max value
 {
+    consume_time_credit()
     unfold bst_node(node) // Unfolds the predicate so we can write
 
     if (val < node.elem) { // If the value is greater than the current element
         if (node.left == null){
-            // Creates new ndoe object
+            // Creates new node object
             var new_node: Ref
             new_node := new(elem, left, right)
             // Assign value to the object
@@ -174,8 +178,31 @@ method bst_insert_helper(node: Ref, val: Int)
 // -----------------------------------------
 // Auxiliary definition of the height of a tree
 function height(tree: Ref) : Int
-    requires bst(tree)
-    // TODO: define for TASK 4.3
+    requires bst(tree) // Requires predicate
+    ensures result >= 0 // Height of a tree will always be greater or equal to 0
+{
+    unfolding bst(tree) in 
+    tree.root == null
+        ? 0
+        : node_height(tree.root) // Temporarily unfolds the predicate, and returns 0 if there is no root, otherwise runs recursivly through the tree
+}
+
+
+function node_height(node: Ref) : Int
+    requires bst_node(node) // Requires predicate
+    ensures result >= 1 // Height of the nodes will always be graeter or eaqual to 1, since we know that there exist a node here
+{
+    unfolding bst_node(node) in
+        1 + max(
+            node.left == null
+                ? 0
+                : node_height(node.left),
+
+            node.right == null
+                ? 0
+                : node_height(node.right)
+        ) // Temporarily unfolds the predicate, and takes the maximum between the height of the left and right subtree plus 1 for the root.
+}
 // -----------------------------------------
 
 // -----------------------------------------
