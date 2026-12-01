@@ -52,12 +52,43 @@ function min(a : Int, b : Int) : Int
 
 // The whole tree has just a reference to the root
 // The empty tree is represented by self.root == null
-predicate bst(self: Ref) // TODO
+predicate bst(self: Ref) {
+    acc(self.root) && (self.root != null ==> bst_node(self.root)) // Grants access to self.root and if root != null it ensures that the predicate holds.
+}
 
 // A single BST node. Apart from field permissions, the current value
 // must be greater than the largest value in the left subtree and
 // smaller than the smallest value in the right subtree.
-predicate bst_node(self: Ref) // TODO
+predicate bst_node(self: Ref) {
+    acc(self.elem) && acc(self.left) && acc(self.right) // Gives access to all fields.
+    && (self.left != null ==> bst_node(self.left) && bst_max(self.left) < self.elem) // Ensures that the current value must be greater than the largest value in the left subtree.
+    && (self.right != null ==> bst_node(self.right) && bst_min(self.right) > self.elem) // Ensures that the current value is smaller than the smallest value in the right subtree.
+}
+
+// Returns the smallest element of the subtree
+function bst_min(self: Ref): Int
+    requires bst_node(self)
+    ensures result <= (unfolding bst_node(self) in self.elem) // Ensures that the minimum is smaller or eaqul to the the current element.
+{
+    unfolding bst_node(self) in
+        self.left == null
+            ? self.elem
+            : min(self.elem, bst_min(self.left)) // Temporarily unfolds the predicate, and returns the current element if self.left != null,
+                                                 // or the minimum value between the current value and min of the left subtree if not.
+}
+
+
+// Returns the largest element of the subtree 
+function bst_max(self: Ref): Int
+    requires bst_node(self)
+    ensures result >= (unfolding bst_node(self) in self.elem) // Ensures that the maximum is greater or eaqul to the the current element.
+{
+    unfolding bst_node(self) in
+        self.right == null
+            ? self.elem
+            : max(self.elem, bst_max(self.right)) // Temporarily unfolds the predicate, and returns the current element if self.righ != null,
+                                                 // or the maximum value between the current value and max of the right subtree if not.
+}
 // -----------------------------------------
 
 
